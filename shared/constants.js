@@ -21,13 +21,17 @@
   const BLUR_MAX = 20;
   const BLUR_DEFAULT = 8;
   const THEMES = ['auto', 'light', 'dark'];
+  const COVER_MODES = ['blur', 'image'];
+  const MAX_COVER_IMAGE_BYTES = 1800000;
 
   const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     intensity: BLUR_DEFAULT,
     keepSelecting: false,
     remember: true,
-    theme: 'auto'
+    keepAcrossPages: true,
+    theme: 'auto',
+    coverMode: 'blur'
   });
 
   function clampIntensity(value) {
@@ -43,7 +47,29 @@
       intensity: clampIntensity(src.intensity == null ? BLUR_DEFAULT : src.intensity),
       keepSelecting: typeof src.keepSelecting === 'boolean' ? src.keepSelecting : DEFAULT_SETTINGS.keepSelecting,
       remember: typeof src.remember === 'boolean' ? src.remember : DEFAULT_SETTINGS.remember,
-      theme: THEMES.indexOf(src.theme) !== -1 ? src.theme : DEFAULT_SETTINGS.theme
+      keepAcrossPages: typeof src.keepAcrossPages === 'boolean' ? src.keepAcrossPages : DEFAULT_SETTINGS.keepAcrossPages,
+      theme: THEMES.indexOf(src.theme) !== -1 ? src.theme : DEFAULT_SETTINGS.theme,
+      coverMode: COVER_MODES.indexOf(src.coverMode) !== -1 ? src.coverMode : DEFAULT_SETTINGS.coverMode
+    };
+  }
+
+  function normalizeCoverImage(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (typeof raw.dataUrl !== 'string' || raw.dataUrl.length === 0 || raw.dataUrl.length > MAX_COVER_IMAGE_BYTES) {
+      return null;
+    }
+    if (!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(raw.dataUrl)) {
+      return null;
+    }
+    const width = Number(raw.width);
+    const height = Number(raw.height);
+    const updated = Number(raw.updated);
+    return {
+      dataUrl: raw.dataUrl,
+      name: typeof raw.name === 'string' ? raw.name.slice(0, 120) : 'Custom image',
+      width: Number.isFinite(width) && width > 0 ? Math.round(width) : 0,
+      height: Number.isFinite(height) && height > 0 ? Math.round(height) : 0,
+      updated: Number.isFinite(updated) && updated > 0 ? updated : Date.now()
     };
   }
 
@@ -76,8 +102,11 @@
     BLUR_MAX: BLUR_MAX,
     BLUR_DEFAULT: BLUR_DEFAULT,
     THEMES: THEMES,
+    COVER_MODES: COVER_MODES,
+    MAX_COVER_IMAGE_BYTES: MAX_COVER_IMAGE_BYTES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     STORAGE_SETTINGS_KEY: 'wpsb_settings',
+    STORAGE_COVER_IMAGE_KEY: 'wpsb_cover_image',
     STORAGE_PAGE_PREFIX: 'wpsb_page:',
     MAX_REGIONS_PER_PAGE: 60,
     MAX_STORED_PAGES: 200,
@@ -104,6 +133,7 @@
     ]),
     clampIntensity: clampIntensity,
     normalizeSettings: normalizeSettings,
+    normalizeCoverImage: normalizeCoverImage,
     isRestrictedUrl: isRestrictedUrl
   });
 })(globalThis);

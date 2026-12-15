@@ -48,7 +48,8 @@ Unlike basic extensions that only work on one site or break when pages scroll, S
   - **Element Blur (`filter: blur(...)`)**: Automatically detected when selection tightly wraps page elements (avatars, names, badges). Locks into page layout naturally.
   - **Adaptive Overlay Blur (`backdrop-filter`)**: Anchored to the closest container element, computing real-time clip chains so blurs cleanly scroll inside nested panes (chat feeds, sidebars, tables).
 - 🎛️ **Live Intensity Slider (2px – 20px)**: Adjust blur intensity with immediate real-time preview and instant multi-tab sync.
-- 💾 **Per-Page Memory & SPA Support**: Remembers your blurred areas per URL path (`chrome.storage.local`). Intelligently tracks Single-Page Application (SPA) navigation (`pushState`, `popstate`, Navigation API) and DOM mutations.
+- 🖼️ **Custom Image Cover Mode**: Switch globally between **Blur** and **Image Cover** in the popup to hide selected areas behind your own local image (saved locally, CSP-safe canvas rendering).
+- 💾 **Cross-Chat & SPA Persistence**: Keeps blurs active when switching chats or navigating SPA routes on the same site (`Keep blurs across chats & pages`), with selector + fallback positioning so changing chat content never unblurs your screen.
 - 🔄 **Continuous Selection Mode**: Enable "Stay in selection mode" to draw multiple blur zones in succession without re-opening the popup.
 - ⌨️ **Global Keyboard Shortcut**: Trigger selection immediately using <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> (Mac: <kbd>Option</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>), or tap <kbd>Esc</kbd> to cancel.
 - 🎨 **Modern Popup with Dark/Light Mode**: Sleek UI with theme toggle (Auto / Light / Dark), active blur counter badge on toolbar icon, and list of active blur regions with scroll-to-highlight functionality.
@@ -98,6 +99,7 @@ Install in Google Chrome, Microsoft Edge, Brave, or any Chromium-based browser i
 | **Remove a single region** | Hover over the blurred area on the page and click the floating **×** button, or click the trash icon next to it in the popup list. |
 | **Locate a blurred region** | Click any item in the popup list — the page will smoothly scroll to it and highlight it with a pulse effect. |
 | **Adjust blur strength** | Drag the **Blur strength** slider (2px to 20px) in the popup. Changes apply live to all open tabs. |
+| **Use a cover image** | Switch **Mask style** to **Image Cover**, then click **Choose Image** (or drag & drop an image onto the box) to mask areas with your own local image. |
 | **Temporarily pause blur** | Click **Disable Blur** in the popup to reveal content temporarily; click **Enable Blur** to restore all areas. |
 | **Clear everything on page** | Click **Clear All Blurs** in the popup to remove all active overlays on the current page. |
 | **Continuous drawing** | Toggle on **"Stay in selection mode"** to draw multiple blur zones in a row without reopening the popup. |
@@ -152,8 +154,13 @@ Chrom-ext/
 │   ├── popup.html                 # Extension popup interface
 │   ├── popup.css                  # Modern responsive styling with Dark/Light mode tokens
 │   └── popup.js                   # Popup controller, real-time messaging, state synchronization
+├── picker/
+│   ├── picker.html                # Dedicated image picker window
+│   ├── picker.css                 # Picker styling with Dark/Light mode tokens
+│   └── picker.js                  # Image file selection, drag-and-drop & local persistence
 ├── shared/
-│   └── constants.js               # Shared constants, default settings, message action protocols
+│   ├── constants.js               # Shared constants, default settings, message action protocols
+│   └── image-utils.js             # Client-side image validation, resizing & compression
 ├── icons/                         # Extension icons (16px, 32px, 48px, 128px)
 ├── LICENSE                        # MIT License
 └── README.md                      # Documentation

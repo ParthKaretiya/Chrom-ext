@@ -23,7 +23,7 @@
 
     <button id="selectBtn" class="primary" type="button">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V4.5A1.5 1.5 0 0 1 4.5 3H7M13 3h2.5A1.5 1.5 0 0 1 17 4.5V7M17 13v2.5a1.5 1.5 0 0 1-1.5 1.5H13M7 17H4.5A1.5 1.5 0 0 1 3 15.5V13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="10" r="2.2" fill="currentColor"/></svg>
-      <span>Select Area to Blur</span>
+      <span id="selectLabel">Select Area to Blur</span>
       <kbd>Alt+Shift+B</kbd>
     </button>
 
@@ -38,20 +38,53 @@
       </button>
     </div>
 
-    <section class="card" aria-labelledby="strengthLabel">
-      <div class="row">
-        <label id="strengthLabel" for="intensity">Blur strength</label>
-        <output id="intensityOut" for="intensity">8 px</output>
+    <section class="card" aria-labelledby="modeLabel">
+      <div class="row mode-row">
+        <span id="modeLabel" class="card-title">Mask style</span>
+        <div class="mode-switch" role="group" aria-labelledby="modeLabel">
+          <button id="modeBlurBtn" class="mode-btn" type="button" aria-pressed="true">Blur</button>
+          <button id="modeImageBtn" class="mode-btn" type="button" aria-pressed="false">Image Cover</button>
+        </div>
       </div>
-      <input id="intensity" type="range" min="2" max="20" step="1" value="8">
-      <div class="ticks" aria-hidden="true"><span>2 px</span><span>20 px</span></div>
-      <div class="preview" aria-hidden="true">
-        <div class="sample">
-          <span class="avatar"></span>
-          <span class="lines">
-            <span class="name">Maria Lopez</span>
-            <span class="msg">Invoice #20418 is overdue</span>
-          </span>
+
+      <div id="blurPanel">
+        <div class="row">
+          <label id="strengthLabel" for="intensity">Blur strength</label>
+          <output id="intensityOut" for="intensity">8 px</output>
+        </div>
+        <input id="intensity" type="range" min="2" max="20" step="1" value="8">
+        <div class="ticks" aria-hidden="true"><span>2 px</span><span>20 px</span></div>
+        <div class="preview" aria-hidden="true">
+          <div class="sample">
+            <span class="avatar"></span>
+            <span class="lines">
+              <span class="name">Maria Lopez</span>
+              <span class="msg">Invoice #20418 is overdue</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div id="imagePanel" class="image-panel" hidden>
+        <div id="coverBox" class="cover-box">
+          <img id="coverThumb" class="cover-thumb" alt="Selected cover image" hidden>
+          <div id="coverEmpty" class="cover-empty">
+            <strong>No image selected</strong>
+            <span>Drop an image here or click Choose Image. Blur stays active as fallback until set.</span>
+          </div>
+          <div id="coverMeta" class="cover-meta" hidden>
+            <strong id="coverName"></strong>
+            <span id="coverDims"></span>
+          </div>
+        </div>
+        <div class="cover-actions">
+          <button id="chooseImageBtn" class="secondary cover-btn" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7.5" cy="8" r="1.2" fill="currentColor"/><path d="M4.5 14l3.5-3.5 2.5 2.5 2-2 3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="chooseImageLabel">Choose Image</span>
+          </button>
+          <button id="removeImageBtn" class="icon-btn remove-img-btn" type="button" hidden aria-label="Remove cover image" title="Remove cover image">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </div>
     </section>
@@ -65,7 +98,12 @@
       <label class="switch">
         <input id="remember" type="checkbox">
         <span class="track" aria-hidden="true"></span>
-        <span class="text">Remember blurs on this page<small>Saved on this device only</small></span>
+        <span class="text">Remember blurs<small>Saved on this device only</small></span>
+      </label>
+      <label class="switch">
+        <input id="keepAcrossPages" type="checkbox">
+        <span class="track" aria-hidden="true"></span>
+        <span class="text">Keep blurs across chats &amp; pages<small>Stay blurred when switching chats or URLs on this site</small></span>
       </label>
     </section>
 
@@ -79,6 +117,7 @@
   </main>
 
   <script src="../shared/constants.js"></script>
+  <script src="../shared/image-utils.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

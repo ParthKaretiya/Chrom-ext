@@ -41,8 +41,100 @@
   let removeButton = null;
   let highlightEl = null;
 
+  let coverImage = null;
+  let coverBitmap = null;
+  let coverGeneration = 0;
+
   /** Element -> { count, prev, prevPriority, applied } for every element we put a blur filter on. */
   const filtered = new Map();
+
+  /* ------------------------------- cover image ------------------------------- */
+
+  function isImageCoverActive() {
+    return settings.enabled && settings.coverMode === 'image' && Boolean(coverBitmap);
+  }
+
+  function decodeDataUrlToBlob(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    if (comma === -1) return null;
+    const match = /^data:(image\/[a-z0-9.+-]+);base64$/i.exec(dataUrl.slice(0, comma));
+    if (!match) return null;
+    const bin = atob(dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: match[1] });
+  }
+
+  function closeBitmap() {
+    if (!coverBitmap) return;
+    try { coverBitmap.close(); } catch (error) { /* already closed */ }
+    coverBitmap = null;
+  }
+
+  function setCoverImage(image) {
+    coverImage = image || null;
+    const gen = ++coverGeneration;
+    closeBitmap();
+
+    if (!coverImage || typeof createImageBitmap !== 'function') {
+      syncFilters();
+      if (regions.length) schedule(2);
+      return;
+    }
+
+    let blob = null;
+    try {
+      blob = decodeDataUrlToBlob(coverImage.dataUrl);
+    } catch (error) {
+      blob = null;
+    }
+    if (!blob) {
+      syncFilters();
+      if (regions.length) schedule(2);
+      return;
+    }
+
+    createImageBitmap(blob).then(function (bitmap) {
+      if (gen !== coverGeneration) {
+        try { bitmap.close(); } catch (error) { /* stale */ }
+        return;
+      }
+      coverBitmap = bitmap;
+      syncFilters();
+      if (regions.length) schedule(2);
+    }).catch(function (error) {
+      console.warn('[Screen Blur] Could not decode cover image:', error);
+    });
+  }
+
+  function drawCoverCanvas(canvas, width, height) {
+    if (!coverBitmap) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.max(1, Math.round(width * dpr));
+    const ph = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, pw, ph);
+
+    const iw = coverBitmap.width;
+    const ih = coverBitmap.height;
+    if (!iw || !ih) return;
+
+    // Aspect-fill centered so the cover image fills the entire region without gaps.
+    const scale = Math.max(pw / iw, ph / ih);
+    const sw = pw / scale;
+    const sh = ph / scale;
+    const sx = (iw - sw) / 2;
+    const sy = (ih - sh) / 2;
+    ctx.drawImage(coverBitmap, sx, sy, sw, sh, 0, 0, pw, ph);
+  }
 
   /* --------------------------------- filters --------------------------------- */
 
@@ -80,10 +172,11 @@
 
   /** Applies, refreshes or removes the filter on every element. Writes only when something changed. */
   function syncFilters() {
+    const useFilter = settings.enabled && !isImageCoverActive();
     const value = 'blur(' + settings.intensity + 'px)';
     filtered.forEach(function (rec, el) {
       if (!el.isConnected) return;
-      if (settings.enabled) {
+      if (useFilter) {
         if (el.style.getPropertyValue('filter') !== value || el.style.getPropertyPriority('filter') !== 'important') {
           el.style.setProperty('filter', value, 'important');
         }
@@ -100,6 +193,7 @@
     const region = {
       data: data,
       overlay: null,
+      canvas: null,
       anchorEl: null,
       clip: [],
       targetEls: [],
@@ -109,12 +203,41 @@
       box: null,
       lastTry: 0,
       placed: '',
+      drawnKey: '',
+      canvasOffset: '',
       volatile: false
     };
     if (data.mode === 'overlay') region.overlay = Root.createRegionElement();
     regions.push(region);
     startObserving();
     return region;
+  }
+
+  function commonAncestor(els) {
+    let node = els[0] && els[0].parentElement;
+    while (node && node !== document.documentElement) {
+      let allInside = true;
+      for (let i = 1; i < els.length; i++) {
+        if (els[i] && els[i].isConnected && !node.contains(els[i])) {
+          allInside = false;
+          break;
+        }
+      }
+      if (allInside) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function updateElementClip(region) {
+    const connected = region.targetEls.filter(function (el) { return el && el.isConnected; });
+    const ancestor = connected.length ? commonAncestor(connected) : null;
+    region.clip = ancestor ? Locator.clipChain(ancestor) : [];
+    if (resizeObserver) {
+      region.clip.forEach(function (c) {
+        resizeObserver.observe(c);
+      });
+    }
   }
 
   function setAnchor(region, el) {
@@ -135,6 +258,9 @@
     if (resizeObserver && region.anchorEl) resizeObserver.unobserve(region.anchorEl);
     if (region.overlay) region.overlay.remove();
     region.overlay = null;
+    region.canvas = null;
+    region.drawnKey = '';
+    region.canvasOffset = '';
     region.anchorEl = null;
     region.targetEls = [];
   }
@@ -170,7 +296,7 @@
       if (resizeObserver && region.anchorEl) resizeObserver.unobserve(region.anchorEl);
       region.anchorEl = null;
       region.clip = [];
-      const el = Locator.resolve(anchor.selector, anchor.fp);
+      const el = Locator.resolve(anchor.selector, anchor.fp, settings.keepAcrossPages);
       if (!el) {
         region.status = 'waiting';
         return false;
@@ -185,28 +311,41 @@
       let el = region.targetEls[i];
       if (!el || !el.isConnected) {
         if (el) detachFilter(region, el);
-        el = Locator.resolve(specs[i].selector, specs[i].fp);
+        el = Locator.resolve(specs[i].selector, specs[i].fp, settings.keepAcrossPages);
         region.targetEls[i] = el || null;
         if (el) attachFilter(region, el);
       }
       if (region.targetEls[i]) found++;
     }
     if (!found) region.status = 'waiting';
+    updateElementClip(region);
     return found === specs.length;
   }
 
-  function createElementsRegion(targets) {
+  function createElementsRegion(targets, rect) {
     const specs = [];
     for (let i = 0; i < targets.length; i++) {
       const selector = Locator.buildSelector(targets[i]);
       if (!selector) return null;
       specs.push({ selector: selector, fp: Locator.fingerprint(targets[i]) });
     }
-    const region = createRuntime({ id: Utils.uid(), mode: 'elements', created: Date.now(), targets: specs });
+    const region = createRuntime({
+      id: Utils.uid(),
+      mode: 'elements',
+      created: Date.now(),
+      targets: specs,
+      fallback: {
+        ox: rect.left + window.scrollX,
+        oy: rect.top + window.scrollY,
+        w: rect.width,
+        h: rect.height
+      }
+    });
     targets.forEach(function (el, i) {
       region.targetEls[i] = el;
       attachFilter(region, el);
     });
+    updateElementClip(region);
     region.status = 'visible';
     return region;
   }
@@ -234,7 +373,11 @@
         selector: selector || '',
         fp: Locator.fingerprint(anchorEl),
         ox: rect.left - origin.x,
-        oy: rect.top - origin.y
+        oy: rect.top - origin.y,
+        fallback: {
+          ox: rect.left + window.scrollX,
+          oy: rect.top + window.scrollY
+        }
       };
     }
 
@@ -260,7 +403,7 @@
       return { ok: false, reason: 'Limit of ' + Shared.MAX_REGIONS_PER_PAGE + ' blurred areas reached on this page.' };
     }
     const analysis = Locator.analyze(rect);
-    let region = analysis.elements ? createElementsRegion(analysis.targets) : null;
+    let region = analysis.elements ? createElementsRegion(analysis.targets, rect) : null;
     if (!region) region = createOverlayRegion(rect);
 
     scheduleSave();
@@ -310,6 +453,83 @@
     }
   }
 
+  function clipByChain(rect, chain) {
+    let visible = rect;
+    for (let i = 0; visible && i < chain.length; i++) {
+      const container = chain[i];
+      if (!container.isConnected) continue;
+      const clip = Locator.clipRectOf(container);
+      if (clip) visible = Utils.intersect(visible, clip);
+    }
+    return visible;
+  }
+
+  function renderOverlayBox(region, box, visible) {
+    if (!region.overlay) region.overlay = Root.createRegionElement();
+    const node = region.overlay;
+    const x = Math.round(visible.left);
+    const y = Math.round(visible.top);
+    const w = Math.round(visible.right) - x;
+    const h = Math.round(visible.bottom) - y;
+    if (w <= 0 || h <= 0) {
+      hideOverlay(region);
+      return;
+    }
+
+    const key = x + ',' + y + ',' + w + ',' + h;
+    if (key !== region.placed) {
+      node.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      node.style.width = w + 'px';
+      node.style.height = h + 'px';
+      region.placed = key;
+    }
+
+    if (isImageCoverActive()) {
+      if (!node.classList.contains('image')) node.classList.add('image');
+      if (!region.canvas) {
+        region.canvas = Root.el('canvas', 'region-canvas');
+        node.appendChild(region.canvas);
+      }
+      const fullW = Math.max(1, Math.round(box.width));
+      const fullH = Math.max(1, Math.round(box.height));
+      const drawnKey = fullW + 'x' + fullH + '@' + coverGeneration;
+      if (region.drawnKey !== drawnKey) {
+        drawCoverCanvas(region.canvas, fullW, fullH);
+        region.drawnKey = drawnKey;
+      }
+      const dx = Math.round(box.left) - x;
+      const dy = Math.round(box.top) - y;
+      const offsetKey = dx + ',' + dy;
+      if (offsetKey !== region.canvasOffset) {
+        region.canvas.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+        region.canvasOffset = offsetKey;
+      }
+      if (region.canvas.hidden) region.canvas.hidden = false;
+    } else {
+      if (node.classList.contains('image')) node.classList.remove('image');
+      if (region.canvas && !region.canvas.hidden) region.canvas.hidden = true;
+    }
+
+    if (node.hidden) node.hidden = false;
+  }
+
+  function renderFallbackRect(region, ox, oy, w, h, viewport) {
+    const origin = Locator.documentOrigin();
+    const left = origin.x + ox;
+    const top = origin.y + oy;
+    const box = Utils.makeRect(left, top, left + w, top + h);
+    const visible = Utils.intersect(box, viewport);
+    region.box = box;
+    region.hit = visible;
+    if (!visible) {
+      region.status = 'offscreen';
+      hideOverlay(region);
+      return;
+    }
+    region.status = 'visible';
+    renderOverlayBox(region, box, visible);
+  }
+
   function placeOverlay(region, viewport) {
     const anchor = region.data.anchor;
     const size = region.data.size;
@@ -320,6 +540,10 @@
     } else {
       const el = region.anchorEl;
       if (!el || !el.isConnected) {
+        if (settings.keepAcrossPages && anchor.fallback) {
+          renderFallbackRect(region, anchor.fallback.ox, anchor.fallback.oy, size.w, size.h, viewport);
+          return;
+        }
         region.status = 'waiting';
         hideOverlay(region);
         return;
@@ -329,13 +553,8 @@
 
     const left = origin.x + anchor.ox;
     const top = origin.y + anchor.oy;
-    let visible = Utils.intersect(Utils.makeRect(left, top, left + size.w, top + size.h), viewport);
-    for (let i = 0; visible && i < region.clip.length; i++) {
-      const container = region.clip[i];
-      if (!container.isConnected) continue;
-      const clip = Locator.clipRectOf(container);
-      if (clip) visible = Utils.intersect(visible, clip);
-    }
+    const box = Utils.makeRect(left, top, left + size.w, top + size.h);
+    const visible = clipByChain(Utils.intersect(box, viewport), region.clip);
 
     if (!visible) {
       region.status = 'offscreen';
@@ -345,21 +564,8 @@
 
     region.status = 'visible';
     region.hit = visible;
-    region.box = Utils.makeRect(left, top, left + size.w, top + size.h);
-
-    const x = Math.round(visible.left);
-    const y = Math.round(visible.top);
-    const w = Math.round(visible.right) - x;
-    const h = Math.round(visible.bottom) - y;
-    const key = x + ',' + y + ',' + w + ',' + h;
-    const node = region.overlay;
-    if (key !== region.placed) {
-      node.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-      node.style.width = w + 'px';
-      node.style.height = h + 'px';
-      region.placed = key;
-    }
-    if (node.hidden) node.hidden = false;
+    region.box = box;
+    renderOverlayBox(region, box, visible);
   }
 
   function placeElements(region, viewport) {
@@ -374,12 +580,25 @@
     }
     region.box = bounds;
     if (!anyConnected) {
+      if (settings.keepAcrossPages && region.data.fallback) {
+        const fb = region.data.fallback;
+        renderFallbackRect(region, fb.ox, fb.oy, fb.w, fb.h, viewport);
+        return;
+      }
       region.status = 'waiting';
       region.hit = null;
+      hideOverlay(region);
       return;
     }
-    region.hit = bounds ? Utils.intersect(bounds, viewport) : null;
-    region.status = region.hit ? 'visible' : 'offscreen';
+    const visible = bounds ? clipByChain(Utils.intersect(bounds, viewport), region.clip) : null;
+    region.hit = visible;
+    region.status = visible ? 'visible' : 'offscreen';
+
+    if (visible && isImageCoverActive()) {
+      renderOverlayBox(region, bounds, visible);
+    } else {
+      hideOverlay(region);
+    }
   }
 
   function updateAll() {
@@ -610,7 +829,18 @@
       region.data.mode === 'overlay'
         ? region.anchorEl
         : region.targetEls.find(function (el) { return el && el.isConnected; });
-    if (node && node.isConnected) node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    if (node && node.isConnected) {
+      node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      return;
+    }
+    const fb = region.data.mode === 'overlay' ? region.data.anchor.fallback : region.data.fallback;
+    if (settings.keepAcrossPages && fb) {
+      window.scrollTo({
+        left: Math.max(0, fb.ox - 40),
+        top: Math.max(0, fb.oy - window.innerHeight / 3),
+        behavior: 'instant'
+      });
+    }
   }
 
   function showHighlight(rect) {
@@ -671,6 +901,7 @@
     isSelecting = options.isSelecting || isSelecting;
     onCountChange = options.onChange || onCountChange;
     Root.setBlur(settings.intensity);
+    if (options.coverImage) setCoverImage(options.coverImage);
   }
 
   function applySettings(next) {
@@ -704,10 +935,26 @@
     notify();
   }
 
+  /** Re-resolves and re-positions active regions after an SPA route/chat switch without clearing them. */
+  function refreshForNavigation() {
+    if (!regions.length) return;
+    for (let i = 0; i < regions.length; i++) {
+      if (needsResolve(regions[i])) resolveRegion(regions[i]);
+    }
+    schedule(10);
+  }
+
+  function setPageKey(key) {
+    pageKey = key;
+    if (settings.remember) scheduleSave();
+  }
+
   function destroy() {
     stopObserving();
     clearTimeout(saveTimer);
     clearTimeout(highlightTimer);
+    coverGeneration++;
+    closeBitmap();
     teardownAll();
     removeButton = null;
     highlightEl = null;
@@ -716,9 +963,12 @@
   NS.Regions = Object.freeze({
     init: init,
     applySettings: applySettings,
+    setCoverImage: setCoverImage,
     createFromRect: createFromRect,
     loadPage: loadPage,
     unloadPage: unloadPage,
+    refreshForNavigation: refreshForNavigation,
+    setPageKey: setPageKey,
     removeRegion: removeRegion,
     clearAll: clearAll,
     list: list,

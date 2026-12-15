@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose Cover Image · Screen Blur</title>
+  <link rel="stylesheet" href="picker.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <img class="logo" src="../icons/icon48.png" alt="" width="34" height="34">
+      <div class="titles">
+        <h1>Cover Image</h1>
+        <p class="subtitle">Hide selected areas behind an image instead of blur</p>
+      </div>
+    </header>
+
+    <div id="status" class="status" role="status" hidden></div>
+
+    <section id="dropZone" class="dropzone" tabindex="0" aria-label="Drop an image file here or click Choose Image">
+      <div id="previewWrap" class="preview-wrap" hidden>
+        <img id="previewImg" alt="Selected cover image preview">
+      </div>
+      <div id="emptyPrompt" class="empty-prompt">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="8.5" cy="9.5" r="1.5" fill="currentColor"/>
+          <path d="M5 17l4.5-4.5 3.2 3.2 2.8-2.8L19 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <strong>Drop an image here</strong>
+        <span>PNG, JPG, WebP, GIF or SVG · stored locally on your device</span>
+      </div>
+      <p id="fileMeta" class="file-meta" hidden></p>
+    </section>
+
+    <input id="fileInput" type="file" accept="image/*" hidden>
+
+    <div class="actions">
+      <button id="chooseBtn" class="primary" type="button">Choose Image from Device</button>
+      <div class="pair">
+        <button id="removeBtn" class="secondary danger" type="button" hidden>Remove Image</button>
+        <button id="doneBtn" class="secondary" type="button">Done</button>
+      </div>
+    </div>
+
+    <p class="note">Your image never leaves this browser. All open tabs update automatically.</p>
+  </main>
+
+  <script src="../shared/constants.js"></script>
+  <script src="../shared/image-utils.js"></script>
+  <script src="picker.js"></script>
+</body>
+</html>

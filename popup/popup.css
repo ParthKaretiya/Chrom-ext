@@ -119,8 +119,46 @@ h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
   padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow);
 }
 .row { display: flex; align-items: baseline; justify-content: space-between; }
-label[for="intensity"] { font-weight: 600; }
+.card-title, label[for="intensity"] { font-weight: 600; }
 output { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--accent); }
+
+.mode-row { align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.mode-switch {
+  display: inline-grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--bg);
+}
+.mode-btn {
+  border: 0; border-radius: 7px; padding: 4px 10px; background: transparent;
+  color: var(--muted); font-size: 12px; font-weight: 600;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.mode-btn[aria-pressed="true"] {
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
+}
+
+.image-panel { display: grid; gap: 8px; }
+.image-panel[hidden] { display: none; }
+.cover-box {
+  display: flex; align-items: center; gap: 10px; padding: 9px;
+  border-radius: 10px; border: 1.5px dashed var(--line); background: var(--bg);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.cover-box.has-image { border-style: solid; }
+.cover-box.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.cover-thumb {
+  width: 56px; height: 42px; flex: none; border-radius: 7px; object-fit: cover;
+  border: 1px solid var(--line); background: #0f1720; display: block;
+}
+.cover-empty { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.cover-empty strong { color: var(--ink); font-weight: 600; }
+.cover-meta { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.cover-meta strong {
+  font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cover-meta span { color: var(--muted); font-size: 11.5px; }
+.cover-actions { display: flex; align-items: center; gap: 6px; }
+.cover-btn { flex: 1; height: 34px; font-size: 12.5px; }
+.remove-img-btn:hover { color: var(--danger); }
 
 input[type="range"] {
   -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 6px 0 0; background: transparent;

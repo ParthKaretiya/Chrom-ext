@@ -40,18 +40,24 @@
       if (w < 1 || h < 1) return null;
       const selector = text(anchor.selector, MAX_SELECTOR_LENGTH);
       if (type === 'element' && !selector) return null;
+      const cleanAnchor = {
+        type: type,
+        selector: selector,
+        fp: text(anchor.fp, MAX_FINGERPRINT_LENGTH),
+        ox: finite(anchor.ox, 0),
+        oy: finite(anchor.oy, 0)
+      };
+      if (anchor.fallback && typeof anchor.fallback === 'object') {
+        const fx = finite(anchor.fallback.ox, null);
+        const fy = finite(anchor.fallback.oy, null);
+        if (fx !== null && fy !== null) cleanAnchor.fallback = { ox: fx, oy: fy };
+      }
       return {
         id: id,
         mode: 'overlay',
         created: created,
         size: { w: w, h: h },
-        anchor: {
-          type: type,
-          selector: selector,
-          fp: text(anchor.fp, MAX_FINGERPRINT_LENGTH),
-          ox: finite(anchor.ox, 0),
-          oy: finite(anchor.oy, 0)
-        }
+        anchor: cleanAnchor
       };
     }
 
@@ -64,7 +70,17 @@
         if (!selector) return null;
         targets.push({ selector: selector, fp: text(entry.fp, MAX_FINGERPRINT_LENGTH) });
       }
-      return { id: id, mode: 'elements', created: created, targets: targets };
+      const clean = { id: id, mode: 'elements', created: created, targets: targets };
+      if (raw.fallback && typeof raw.fallback === 'object') {
+        const fx = finite(raw.fallback.ox, null);
+        const fy = finite(raw.fallback.oy, null);
+        const fw = finite(raw.fallback.w, 0);
+        const fh = finite(raw.fallback.h, 0);
+        if (fx !== null && fy !== null && fw >= 1 && fh >= 1) {
+          clean.fallback = { ox: fx, oy: fy, w: fw, h: fh };
+        }
+      }
+      return clean;
     }
 
     return null;
@@ -74,6 +90,16 @@
   function pageKey(loc) {
     const l = loc || location;
     return l.protocol + '//' + l.host + l.pathname;
+  }
+
+  /** Site-wide key (origin only) so blurs persist across SPA chat/route switches. */
+  function siteKey(loc) {
+    const l = loc || location;
+    return l.protocol + '//' + l.host;
+  }
+
+  function activeKey(settings, loc) {
+    return settings && settings.keepAcrossPages ? siteKey(loc) : pageKey(loc);
   }
 
   function storageKey(key) {
@@ -145,13 +171,26 @@
     }
   }
 
+  async function loadCoverImage() {
+    if (!Utils.isContextValid()) return null;
+    try {
+      const stored = await chrome.storage.local.get(Shared.STORAGE_COVER_IMAGE_KEY);
+      return Shared.normalizeCoverImage(stored[Shared.STORAGE_COVER_IMAGE_KEY]);
+    } catch (error) {
+      return null;
+    }
+  }
+
   NS.Store = Object.freeze({
     pageKey: pageKey,
+    siteKey: siteKey,
+    activeKey: activeKey,
     sanitizeRegion: sanitizeRegion,
     loadSettings: loadSettings,
     patchSettings: patchSettings,
     loadRegions: loadRegions,
     saveRegions: saveRegions,
-    removeRegions: removeRegions
+    removeRegions: removeRegions,
+    loadCoverImage: loadCoverImage
   });
 })();

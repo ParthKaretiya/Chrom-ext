@@ -21,8 +21,20 @@
       position: fixed; left: 0; top: 0; width: 0; height: 0;
       pointer-events: none;
       border-radius: 3px;
+      overflow: hidden;
       -webkit-backdrop-filter: blur(var(--wpsb-blur, 8px));
       backdrop-filter: blur(var(--wpsb-blur, 8px));
+      will-change: transform;
+    }
+    .region.image {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background: #0f1720;
+    }
+    .region-canvas {
+      display: block;
+      position: absolute; left: 0; top: 0;
+      pointer-events: none;
       will-change: transform;
     }
 

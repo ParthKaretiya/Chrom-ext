@@ -186,6 +186,13 @@
     return el.localName + ':' + (sample ? Utils.hash32(sample) : '');
   }
 
+  function matchesTag(el, fp) {
+    if (!fp) return true;
+    const cut = fp.lastIndexOf(':');
+    const tag = cut === -1 ? fp : fp.slice(0, cut);
+    return el.localName === tag;
+  }
+
   function matchesFingerprint(el, fp) {
     if (!fp) return true;
     const cut = fp.lastIndexOf(':');
@@ -196,8 +203,11 @@
     return fingerprint(el) === fp;
   }
 
-  /** Finds a previously stored element again; null when it is missing or its content changed. */
-  function resolve(selector, fp) {
+  /**
+   * Finds a previously stored element again; null when missing or (unless
+   * allowContentChange is true) when its leading text changed.
+   */
+  function resolve(selector, fp, allowContentChange) {
     if (!selector) return null;
     let el = null;
     try {
@@ -206,7 +216,8 @@
       return null;
     }
     if (!el || Utils.isOwnNode(el)) return null;
-    return matchesFingerprint(el, fp) ? el : null;
+    if (matchesFingerprint(el, fp)) return el;
+    return allowContentChange && matchesTag(el, fp) ? el : null;
   }
 
   /* ------------------------------ element analysis ------------------------------ */

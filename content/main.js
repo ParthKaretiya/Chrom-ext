@@ -13,8 +13,10 @@
 
   const lifecycle = new AbortController();
   let alive = true;
+  let initialized = false;
   let settings = Shared.normalizeSettings(null);
   let currentKey = '';
+  let lastHref = '';
   let urlTimer = 0;
   let badgeCount = -1;
 
@@ -71,16 +73,31 @@
   /* ------------------------------- page / SPA handling ------------------------------- */
 
   async function loadPage() {
-    const key = Store.pageKey();
+    const key = Store.activeKey(settings);
     currentKey = key;
-    const saved = settings.remember ? await Store.loadRegions(key) : [];
+    lastHref = location.href;
+    let saved = [];
+    if (settings.remember) {
+      saved = await Store.loadRegions(key);
+      if (saved.length === 0 && settings.keepAcrossPages) {
+        const legacyKey = Store.pageKey();
+        if (legacyKey !== key) saved = await Store.loadRegions(legacyKey);
+      }
+    }
     if (!alive || key !== currentKey) return; // navigated again while loading
     Regions.loadPage(key, saved);
   }
 
   async function checkUrl() {
-    const key = Store.pageKey();
-    if (key === currentKey) return;
+    if (!initialized) return;
+    const key = Store.activeKey(settings);
+    if (key === currentKey) {
+      if (location.href !== lastHref) {
+        lastHref = location.href;
+        Regions.refreshForNavigation();
+      }
+      return;
+    }
     Selection.cancel();
     Regions.unloadPage();
     await loadPage();
@@ -144,8 +161,27 @@
   }
 
   function onStorageChanged(changes, area) {
-    if (area !== 'local' || !changes[Shared.STORAGE_SETTINGS_KEY]) return;
-    applySettings(Shared.normalizeSettings(changes[Shared.STORAGE_SETTINGS_KEY].newValue));
+    if (area !== 'local') return;
+    if (changes[Shared.STORAGE_SETTINGS_KEY]) {
+      const next = Shared.normalizeSettings(changes[Shared.STORAGE_SETTINGS_KEY].newValue);
+      const prevKey = currentKey;
+      applySettings(next);
+      if (initialized) {
+        const nextKey = Store.activeKey(next);
+        if (nextKey !== prevKey) {
+          if (next.keepAcrossPages && Regions.count() > 0) {
+            currentKey = nextKey;
+            Regions.setPageKey(nextKey);
+          } else {
+            Regions.unloadPage();
+            loadPage();
+          }
+        }
+      }
+    }
+    if (changes[Shared.STORAGE_COVER_IMAGE_KEY]) {
+      Regions.setCoverImage(Shared.normalizeCoverImage(changes[Shared.STORAGE_COVER_IMAGE_KEY].newValue));
+    }
   }
 
   /* ---------------------------------- lifecycle ---------------------------------- */
@@ -167,10 +203,17 @@
   }
 
   async function init() {
-    settings = await Store.loadSettings();
+    const loaded = await Promise.all([Store.loadSettings(), Store.loadCoverImage()]);
+    settings = loaded[0];
     if (!alive) return;
-    Regions.init({ settings: settings, isSelecting: Selection.isActive, onChange: reportBadge });
+    Regions.init({
+      settings: settings,
+      coverImage: loaded[1],
+      isSelecting: Selection.isActive,
+      onChange: reportBadge
+    });
     await loadPage();
+    initialized = true;
   }
 
   NS.Main = Object.freeze({ isAlive: isAlive, teardown: teardown });

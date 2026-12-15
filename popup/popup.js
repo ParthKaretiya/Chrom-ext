@@ -6,8 +6,10 @@
 (function () {
   'use strict';
   const Shared = globalThis.WPSB.Shared;
+  const ImageUtils = globalThis.WPSB.ImageUtils;
   const MSG = Shared.MSG;
   const SETTINGS_KEY = Shared.STORAGE_SETTINGS_KEY;
+  const COVER_IMAGE_KEY = Shared.STORAGE_COVER_IMAGE_KEY;
 
   const $ = function (id) { return document.getElementById(id); };
   const els = {
@@ -16,13 +18,28 @@
     themeIcon: $('themeIcon'),
     notice: $('notice'),
     select: $('selectBtn'),
+    selectLabel: $('selectLabel'),
     clear: $('clearBtn'),
     toggle: $('toggleBtn'),
     toggleLabel: $('toggleLabel'),
+    modeBlur: $('modeBlurBtn'),
+    modeImage: $('modeImageBtn'),
+    blurPanel: $('blurPanel'),
+    imagePanel: $('imagePanel'),
+    coverBox: $('coverBox'),
+    coverThumb: $('coverThumb'),
+    coverEmpty: $('coverEmpty'),
+    coverMeta: $('coverMeta'),
+    coverName: $('coverName'),
+    coverDims: $('coverDims'),
+    chooseImage: $('chooseImageBtn'),
+    chooseImageLabel: $('chooseImageLabel'),
+    removeImage: $('removeImageBtn'),
     intensity: $('intensity'),
     intensityOut: $('intensityOut'),
     keep: $('keepSelecting'),
     remember: $('remember'),
+    keepAcrossPages: $('keepAcrossPages'),
     count: $('areaCount'),
     list: $('areaList'),
     empty: $('areaEmpty')
@@ -36,6 +53,8 @@
   const THEME_NAMES = { auto: 'match system', light: 'light', dark: 'dark' };
 
   let settings = Shared.normalizeSettings(null);
+  let coverImage = null;
+  let lastRegions = [];
   let tab = null;
   let connected = false;
   let saveTimer = 0;
@@ -43,14 +62,36 @@
   /* -------------------------------- settings -------------------------------- */
 
   async function loadSettings() {
-    const stored = await chrome.storage.local.get(SETTINGS_KEY);
+    const stored = await chrome.storage.local.get([SETTINGS_KEY, COVER_IMAGE_KEY]);
     settings = Shared.normalizeSettings(stored[SETTINGS_KEY]);
+    coverImage = Shared.normalizeCoverImage(stored[COVER_IMAGE_KEY]);
   }
 
   async function saveSettings(patch) {
     const stored = await chrome.storage.local.get(SETTINGS_KEY);
     settings = Shared.normalizeSettings(Object.assign({}, Shared.normalizeSettings(stored[SETTINGS_KEY]), patch));
     await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+  }
+
+  function renderCoverImage() {
+    const hasImage = Boolean(coverImage);
+    els.coverBox.classList.toggle('has-image', hasImage);
+    els.coverThumb.hidden = !hasImage;
+    els.coverMeta.hidden = !hasImage;
+    els.coverEmpty.hidden = hasImage;
+    els.removeImage.hidden = !hasImage;
+    els.chooseImageLabel.textContent = hasImage ? 'Change Image' : 'Choose Image';
+
+    if (hasImage) {
+      els.coverThumb.src = coverImage.dataUrl;
+      els.coverName.textContent = coverImage.name;
+      els.coverDims.textContent =
+        coverImage.width && coverImage.height ? coverImage.width + ' \u00d7 ' + coverImage.height + ' px' : 'Ready';
+    } else {
+      els.coverThumb.removeAttribute('src');
+      els.coverName.textContent = '';
+      els.coverDims.textContent = '';
+    }
   }
 
   function renderSettings() {
@@ -60,13 +101,26 @@
     els.theme.setAttribute('aria-label', label);
     els.theme.title = label + ' (click to change)';
 
+    const isImageMode = settings.coverMode === 'image';
+    els.modeBlur.setAttribute('aria-pressed', String(!isImageMode));
+    els.modeImage.setAttribute('aria-pressed', String(isImageMode));
+    els.blurPanel.hidden = isImageMode;
+    els.imagePanel.hidden = !isImageMode;
+
     els.intensity.value = String(settings.intensity);
     renderIntensity(settings.intensity);
     els.keep.checked = settings.keepSelecting;
     els.remember.checked = settings.remember;
+    els.keepAcrossPages.checked = settings.keepAcrossPages;
 
-    els.toggleLabel.textContent = settings.enabled ? 'Disable Blur' : 'Enable Blur';
+    els.selectLabel.textContent = isImageMode ? 'Select Area to Cover' : 'Select Area to Blur';
+    if (isImageMode) {
+      els.toggleLabel.textContent = settings.enabled ? 'Disable Cover' : 'Enable Cover';
+    } else {
+      els.toggleLabel.textContent = settings.enabled ? 'Disable Blur' : 'Enable Blur';
+    }
     els.toggle.setAttribute('aria-pressed', String(settings.enabled));
+    renderCoverImage();
   }
 
   function renderIntensity(value) {
@@ -123,9 +177,11 @@
   };
 
   function renderAreas(regions) {
+    lastRegions = regions;
     els.list.replaceChildren();
     els.count.textContent = String(regions.length);
     els.empty.hidden = regions.length > 0;
+    const usingImage = settings.coverMode === 'image' && Boolean(coverImage);
 
     regions.forEach(function (region) {
       const item = document.createElement('li');
@@ -137,7 +193,7 @@
       const name = document.createElement('strong');
       name.textContent = region.label;
       const meta = document.createElement('span');
-      const kind = region.mode === 'elements' ? 'Element blur' : 'Overlay';
+      const kind = usingImage ? 'Image cover' : (region.mode === 'elements' ? 'Element blur' : 'Overlay');
       const status = STATUS_TEXT[region.status] || '';
       meta.textContent = region.width + ' \u00d7 ' + region.height + ' px \u00b7 ' + kind + (status ? ' \u00b7 ' + status : '');
       info.append(name, meta);
@@ -201,9 +257,77 @@
     }
   }
 
+  async function openImagePicker() {
+    const url = chrome.runtime.getURL('picker/picker.html');
+    try {
+      await chrome.windows.create({ url: url, type: 'popup', width: 440, height: 520 });
+      window.close();
+      return;
+    } catch (error) {
+      /* fallback to opening in a tab */
+    }
+    await chrome.tabs.create({ url: url });
+    window.close();
+  }
+
+  async function handleDroppedImage(file) {
+    try {
+      const processed = await ImageUtils.processImageFile(file);
+      coverImage = await ImageUtils.saveCoverImage(processed, true);
+      await loadSettings();
+      renderSettings();
+      renderAreas(lastRegions);
+      showNotice('');
+    } catch (error) {
+      showNotice(error && error.message ? error.message : 'Could not use that image file.');
+    }
+  }
+
   function bind() {
     els.select.addEventListener('click', onSelect);
     els.clear.addEventListener('click', onClear);
+
+    els.modeBlur.addEventListener('click', async function () {
+      if (settings.coverMode === 'blur') return;
+      await saveSettings({ coverMode: 'blur' });
+      renderSettings();
+      renderAreas(lastRegions);
+    });
+
+    els.modeImage.addEventListener('click', async function () {
+      if (settings.coverMode === 'image') return;
+      await saveSettings({ coverMode: 'image' });
+      renderSettings();
+      renderAreas(lastRegions);
+    });
+
+    els.chooseImage.addEventListener('click', openImagePicker);
+
+    els.removeImage.addEventListener('click', async function () {
+      await ImageUtils.clearCoverImage();
+      coverImage = null;
+      renderSettings();
+      renderAreas(lastRegions);
+    });
+
+    ['dragenter', 'dragover'].forEach(function (name) {
+      els.coverBox.addEventListener(name, function (event) {
+        event.preventDefault();
+        els.coverBox.classList.add('dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(function (name) {
+      els.coverBox.addEventListener(name, function (event) {
+        event.preventDefault();
+        els.coverBox.classList.remove('dragover');
+      });
+    });
+
+    els.coverBox.addEventListener('drop', function (event) {
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) handleDroppedImage(file);
+    });
 
     els.toggle.addEventListener('click', async function () {
       await saveSettings({ enabled: !settings.enabled });
@@ -220,12 +344,33 @@
 
     els.keep.addEventListener('change', function () { saveSettings({ keepSelecting: els.keep.checked }); });
     els.remember.addEventListener('change', function () { saveSettings({ remember: els.remember.checked }); });
+    els.keepAcrossPages.addEventListener('change', function () {
+      saveSettings({ keepAcrossPages: els.keepAcrossPages.checked });
+      setTimeout(refreshAreas, 120);
+    });
 
     els.theme.addEventListener('click', async function () {
       const order = Shared.THEMES;
       const next = order[(order.indexOf(settings.theme) + 1) % order.length];
       await saveSettings({ theme: next });
       renderSettings();
+    });
+
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area !== 'local') return;
+      let dirty = false;
+      if (changes[SETTINGS_KEY]) {
+        settings = Shared.normalizeSettings(changes[SETTINGS_KEY].newValue);
+        dirty = true;
+      }
+      if (changes[COVER_IMAGE_KEY]) {
+        coverImage = Shared.normalizeCoverImage(changes[COVER_IMAGE_KEY].newValue);
+        dirty = true;
+      }
+      if (dirty) {
+        renderSettings();
+        renderAreas(lastRegions);
+      }
     });
   }
 
